@@ -1,0 +1,556 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+
+<head>
+    <meta charset="UTF-8">
+
+    <meta name="viewport"
+          content="width=device-width, initial-scale=1.0">
+
+    <title>Organizador de Notas Fiscais</title>
+
+    <!-- FAVICON PV INCORPORADO AO HTML -->
+    <link
+        rel="icon"
+        type="image/svg+xml"
+        href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%23103457'/%3E%3Ctext x='32' y='43' font-family='Arial' font-size='29' font-weight='bold' text-anchor='middle' fill='white'%3EPV%3C/text%3E%3C/svg%3E"
+    >
+
+    <link rel="stylesheet" href="style.css">
+
+    <script
+        src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"
+        defer>
+    </script>
+
+    <script
+        src="https://cdnjs.cloudflare.com/ajax/libs/pdf-lib/1.17.1/pdf-lib.min.js"
+        defer>
+    </script>
+
+    <script src="script.js" defer></script>
+</head>
+
+<body>
+
+    <!-- CABEÇALHO -->
+
+    <header class="cabecalho">
+        <div class="cabecalho-conteudo">
+
+            <div class="marca-site">
+
+                <!-- LOGOTIPO PV NO CABEÇALHO -->
+                <div
+                    class="logo-pv"
+                    role="img"
+                    aria-label="Logotipo PV">
+                    <span>PV</span>
+                </div>
+
+                <div>
+                    <h1>Organizador de Notas Fiscais</h1>
+
+                    <p>
+                        Gerenciamento inteligente de documentos
+                        para impressão
+                    </p>
+                </div>
+
+            </div>
+
+            <span class="versao">Versão 1.1</span>
+
+        </div>
+    </header>
+
+    <main class="container">
+
+        <!-- INDICADORES -->
+
+        <section class="indicadores">
+
+            <div class="card-indicador">
+                <span>PDFs Importados</span>
+                <strong id="totalPDFs">0</strong>
+            </div>
+
+            <div class="card-indicador">
+                <span>Notas Organizadas</span>
+                <strong id="totalOrganizadas">0</strong>
+            </div>
+
+            <div class="card-indicador">
+                <span>Pendências</span>
+                <strong id="totalPendencias">0</strong>
+            </div>
+
+            <div class="card-indicador">
+                <span>Relacionamentos Oracle</span>
+                <strong id="totalPedidos">0</strong>
+            </div>
+
+        </section>
+
+        <!-- IMPORTAÇÃO DE DOCUMENTOS -->
+
+        <section class="painel">
+
+            <div class="painel-titulo">
+                <h2>Importação de Documentos</h2>
+
+                <p>
+                    Importe os PDFs do Solumax e MasterSaf.
+                    Os relacionamentos serão consultados
+                    diretamente no Oracle SQL.
+                </p>
+            </div>
+
+            <div class="importacao-grid">
+
+                <!-- NF PRODUTO -->
+
+                <div class="importacao-card">
+
+                    <h3>Notas Fiscais do Produto</h3>
+
+                    <p>
+                        Importe os PDFs das notas fiscais
+                        disponibilizadas pelo Solumax.
+                    </p>
+
+                    <label
+                        for="inputProduto"
+                        class="botao botao-azul">
+                        Selecionar PDFs
+                    </label>
+
+                    <input
+                        type="file"
+                        id="inputProduto"
+                        accept=".pdf,application/pdf"
+                        multiple
+                        hidden
+                    >
+
+                    <span
+                        id="statusProduto"
+                        class="status-importacao">
+                        Nenhum arquivo selecionado
+                    </span>
+
+                </div>
+
+                <!-- NF CAIXA -->
+
+                <div class="importacao-card">
+
+                    <h3>Notas Fiscais da Caixa</h3>
+
+                    <p>
+                        Importe os PDFs das notas fiscais
+                        das caixas retornáveis do MasterSaf.
+                    </p>
+
+                    <label
+                        for="inputCaixa"
+                        class="botao botao-azul">
+                        Selecionar PDFs
+                    </label>
+
+                    <input
+                        type="file"
+                        id="inputCaixa"
+                        accept=".pdf,application/pdf"
+                        multiple
+                        hidden
+                    >
+
+                    <span
+                        id="statusCaixa"
+                        class="status-importacao">
+                        Nenhum arquivo selecionado
+                    </span>
+
+                </div>
+
+                <!-- CONEXÃO ORACLE -->
+
+                <div class="importacao-card">
+
+                    <h3>Conexão Oracle SQL</h3>
+
+                    <p>
+                        Consulte automaticamente os
+                        relacionamentos entre as notas
+                        fiscais dos produtos e das
+                        caixas retornáveis.
+                    </p>
+
+                    <button
+                        type="button"
+                        id="btnConsultarOracle"
+                        class="botao botao-azul">
+                        Consultar Oracle
+                    </button>
+
+                    <span
+                        id="statusOracle"
+                        class="status-importacao"
+                        role="status"
+                        aria-live="polite">
+                        Aguardando consulta ao banco de dados.
+                    </span>
+
+                </div>
+
+            </div>
+
+        </section>
+
+        <!-- ROMANEIOS PLATINUM -->
+
+        <section
+            class="painel"
+            id="painelRomaneiosPlatinum">
+
+            <div class="painel-titulo">
+
+                <h2>Romaneios Platinum</h2>
+
+                <p>
+                    Romaneios identificados no Oracle
+                    que possuem caixas retornáveis Platinum.
+                </p>
+
+            </div>
+
+            <div class="tabela-container">
+
+                <table id="tabelaPlatinum">
+
+                    <thead>
+                        <tr>
+                            <th>Romaneio</th>
+                            <th>Quantidade de Notas Fiscais Platinum</th>
+                        </tr>
+                    </thead>
+
+                    <tbody id="corpoPlatinum">
+
+                        <tr>
+                            <td
+                                colspan="2"
+                                class="tabela-vazia">
+                                Carregando romaneios...
+                            </td>
+                        </tr>
+
+                    </tbody>
+
+                </table>
+
+            </div>
+
+        </section>
+
+        <!-- ORGANIZAÇÃO POR ROMANEIO -->
+
+        <section class="painel" id="painelRomaneio">
+
+            <div class="painel-titulo">
+
+                <h2>Organização por Romaneio</h2>
+
+                <p>
+                    Informe o número do romaneio de expedição
+                    para localizar as notas fiscais correspondentes
+                    e organizar os documentos importados.
+                </p>
+
+            </div>
+
+            <div class="barra-acoes">
+
+                <div class="campo-romaneio">
+
+                    <label for="numeroRomaneio">
+                        Número do Romaneio
+                    </label>
+
+                    <input
+                        type="text"
+                        id="numeroRomaneio"
+                        placeholder="Ex: 2LS201226T"
+                        autocomplete="off"
+                    >
+
+                </div>
+
+                <button
+                    type="button"
+                    id="btnConsultarRomaneio"
+                    class="botao botao-azul">
+                    Consultar Romaneio
+                </button>
+
+                <button
+                    type="button"
+                    id="btnOrganizarRomaneio"
+                    class="botao botao-verde"
+                    disabled>
+                    Organizar PDFs do Romaneio
+                </button>
+
+                <button
+                    type="button"
+                    id="btnLimparRomaneio"
+                    class="botao botao-cinza">
+                    Limpar Consulta
+                </button>
+
+            </div>
+
+            <p
+                id="statusRomaneio"
+                class="status-importacao"
+                role="status"
+                aria-live="polite">
+                Aguardando número do romaneio.
+            </p>
+
+            <!-- INDICADORES DO ROMANEIO -->
+
+            <div class="indicadores">
+
+                <div class="card-indicador">
+                    <span>Notas do Romaneio</span>
+                    <strong id="totalNotasRomaneio">0</strong>
+                </div>
+
+                <div class="card-indicador">
+                    <span>PDFs Localizados</span>
+                    <strong id="totalPDFsRomaneio">0</strong>
+                </div>
+
+                <div class="card-indicador">
+                    <span>PDFs Pendentes</span>
+                    <strong id="totalPendentesRomaneio">0</strong>
+                </div>
+
+            </div>
+
+            <!-- TABELA DO ROMANEIO -->
+
+            <div class="tabela-container">
+
+                <table id="tabelaRomaneio">
+
+                    <thead>
+                        <tr>
+                            <th>NF Produto</th>
+                            <th>NF Caixa</th>
+                            <th>Romaneio</th>
+                            <th>Status Produto</th>
+                            <th>Status Caixa</th>
+                        </tr>
+                    </thead>
+
+                    <tbody id="corpoRomaneio">
+
+                        <tr>
+                            <td
+                                colspan="5"
+                                class="tabela-vazia">
+                                Nenhum romaneio consultado.
+                            </td>
+                        </tr>
+
+                    </tbody>
+
+                </table>
+
+            </div>
+
+        </section>
+
+        <!-- ORGANIZAÇÃO DAS NOTAS -->
+
+        <section class="painel">
+
+            <div class="painel-titulo">
+
+                <h2>Organização das Notas Fiscais</h2>
+
+                <p>
+                    Relacione automaticamente as notas
+                    fiscais do produto e da caixa retornável.
+                </p>
+
+            </div>
+
+            <div class="barra-acoes">
+
+                <button
+                    type="button"
+                    id="btnOrganizar"
+                    class="botao botao-verde">
+                    Organizar Notas
+                </button>
+
+                <button
+                    type="button"
+                    id="btnLimpar"
+                    class="botao botao-cinza">
+                    Limpar Arquivos
+                </button>
+
+                <button
+                    type="button"
+                    id="btnGerarPDF"
+                    class="botao botao-azul"
+                    disabled>
+                    Gerar PDF Consolidado
+                </button>
+
+            </div>
+
+            <div class="tabela-container">
+
+                <table id="tabelaNotas">
+
+                    <thead>
+                        <tr>
+                            <th>NF Produto</th>
+                            <th>NF Caixa</th>
+                            <th>Status</th>
+                        </tr>
+                    </thead>
+
+                    <tbody id="corpoTabela">
+
+                        <tr>
+                            <td
+                                colspan="3"
+                                class="tabela-vazia">
+                                Nenhuma nota organizada.
+                            </td>
+                        </tr>
+
+                    </tbody>
+
+                </table>
+
+            </div>
+
+        </section>
+
+        <!-- PENDÊNCIAS DE FATURAMENTO -->
+
+        <section class="painel">
+
+            <div class="painel-titulo">
+
+                <h2>Pendências de Faturamento</h2>
+
+                <p>
+                    Consulte as notas fiscais dos produtos
+                    que ainda não possuem nota fiscal
+                    de caixa retornável faturada.
+                </p>
+
+            </div>
+
+            <div class="barra-acoes">
+
+                <button
+                    type="button"
+                    id="btnAtualizarPendencias"
+                    class="botao botao-azul">
+                    Atualizar Pendências
+                </button>
+
+                <button
+                    type="button"
+                    id="btnSelecionarTodas"
+                    class="botao botao-cinza">
+                    Selecionar Todas
+                </button>
+
+                <button
+                    type="button"
+                    id="btnExportarPendencias"
+                    class="botao botao-verde">
+                    Exportar Pendências
+                </button>
+
+                <button
+                    type="button"
+                    id="btnEmailFaturamento"
+                    class="botao botao-azul">
+                    Preparar E-mail
+                </button>
+
+            </div>
+
+            <div class="tabela-container">
+
+                <table id="tabelaPendencias">
+
+                    <thead>
+                        <tr>
+                            <th>Selecionar</th>
+                            <th>NF Produto</th>
+                            <th>NF Caixa</th>
+                            <th>Status</th>
+                        </tr>
+                    </thead>
+
+                    <tbody id="corpoPendencias">
+
+                        <tr>
+                            <td
+                                colspan="4"
+                                class="tabela-vazia">
+                                Nenhuma pendência identificada.
+                            </td>
+                        </tr>
+
+                    </tbody>
+
+                </table>
+
+            </div>
+
+        </section>
+
+        <!-- STATUS DO PROCESSAMENTO -->
+
+        <section class="painel painel-status">
+
+            <h2>Status do Processamento</h2>
+
+            <p
+                id="mensagemStatus"
+                role="status"
+                aria-live="polite">
+                Aguardando importação dos documentos.
+            </p>
+
+        </section>
+
+    </main>
+
+    <!-- RODAPÉ -->
+
+    <footer class="rodape">
+
+        <p>
+            Organizador de Notas Fiscais |
+            Controle de Impressão
+        </p>
+
+    </footer>
+
+</body>
+</html>
