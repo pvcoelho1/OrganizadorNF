@@ -1,556 +1,1556 @@
-<!DOCTYPE html>
-<html lang="pt-BR">
+"use strict";
+
+// ======================================================
+// ORGANIZADOR NF - CONFIGURACOES
+// ======================================================
+
+// Preencher somente quando existir um backend HTTPS
+// autenticado e autorizado para acessar o Oracle.
+// Exemplo de formato: https://api.exemplo.com
+// Nao inserir IP interno, senha ou token aqui.
+const BACKEND_URL = "";
+
+const EM_GITHUB_PAGES =
+    window.location.hostname.endsWith(".github.io");
+
+const API_DISPONIVEL =
+    !EM_GITHUB_PAGES || BACKEND_URL.trim() !== "";
+
+const API_BASE = BACKEND_URL.replace(/\/+$/, "");
+
+const API_ORACLE = `${API_BASE}/api/relacionamentos`;
+const API_ROMANEIO = `${API_BASE}/api/romaneio`;
+const API_PLATINUM = `${API_BASE}/api/romaneios-platinum`;
+
+const INTERVALO_PLATINUM = 60000;
+
+const arquivosProduto = [];
+const arquivosCaixa = [];
+
+let relacionamentosOracle = [];
+let notasOrganizadas = [];
+let pendenciasFaturamento = [];
+let pendenciasDocumentais = [];
+
+let registrosRomaneio = [];
+let romaneioAtual = "";
+let modoRomaneio = false;
+
+let romaneiosPlatinum = [];
+let carregandoPlatinum = false;
+let atualizacaoPlatinum = null;
+
+let consultando = false;
+let processando = false;
+let inicializado = false;
+
+
+// ======================================================
+// CONFIGURAR CONEXAO COM BACKEND
+// ======================================================
+
+function verificarAPI() {
+    if (!API_DISPONIVEL) {
+        const mensagem =
+            "Oracle indisponível no GitHub Pages. " +
+            "É necessário configurar um backend HTTPS autenticado.";
+
+        atualizarMensagem(mensagem);
+        texto("statusOracle", mensagem);
+        texto("statusRomaneio", mensagem);
+
+        return false;
+    }
+
+    return true;
+}
+
+
+// ======================================================
+// ELEMENTOS
+// ======================================================
+
+const ids = [
+    "inputProduto",
+    "inputCaixa",
+    "statusProduto",
+    "statusCaixa",
+    "statusOracle",
+    "btnConsultarOracle",
+    "btnOrganizar",
+    "btnLimpar",
+    "btnGerarPDF",
+    "btnAtualizarPendencias",
+    "btnSelecionarTodas",
+    "btnExportarPendencias",
+    "btnEmailFaturamento",
+    "totalPDFs",
+    "totalOrganizadas",
+    "totalPendencias",
+    "totalPedidos",
+    "corpoTabela",
+    "corpoPendencias",
+    "mensagemStatus",
+    "numeroRomaneio",
+    "btnConsultarRomaneio",
+    "btnOrganizarRomaneio",
+    "btnLimparRomaneio",
+    "statusRomaneio",
+    "totalNotasRomaneio",
+    "totalPDFsRomaneio",
+    "totalPendentesRomaneio",
+    "corpoRomaneio",
+    "corpoPlatinum"
+];
+
+const elementos = Object.fromEntries(
+    ids.map(id => [id, document.getElementById(id)])
+);
+
+function el(id) {
+    return elementos[id] || document.getElementById(id);
+}
+
+function texto(id, valor) {
+    const elemento = el(id);
+    if (elemento) elemento.textContent = String(valor);
+}
+
+function evento(id, tipo, funcao) {
+    const elemento = el(id);
+
+    if (!elemento) {
+        console.warn("Controle não encontrado:", id);
+        return;
+    }
+
+    elemento.addEventListener(tipo, funcao);
+}
+
+function criarCelula(linha, valor) {
+    const td = document.createElement("td");
+    td.textContent = String(valor ?? "");
+    linha.appendChild(td);
+    return td;
+}
+
+function mensagemTabela(id, mensagem, colunas) {
+    const corpo = el(id);
+    if (!corpo) return;
+
+    corpo.replaceChildren();
+
+    const tr = document.createElement("tr");
+    const td = criarCelula(tr, mensagem);
+
+    td.colSpan = colunas;
+    td.className = "tabela-vazia";
+
+    corpo.appendChild(tr);
+}
+
+
+// ======================================================
+// CONFIGURAR PDF
+// ======================================================
+
+function configurarPDF() {
+    if (!window.pdfjsLib || !window.PDFLib) {
+        throw new Error(
+            "Bibliotecas PDF.js ou pdf-lib não carregadas."
+        );
+    }
+
+    pdfjsLib.GlobalWorkerOptions.workerSrc =
+        "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js";
+}
+
+
+// ======================================================
+// INDICADORES E BOTOES
+// ======================================================
+
+function atualizarMensagem(mensagem) {
+    texto("mensagemStatus", mensagem);
+}
+
+function atualizarIndicadores() {
+    texto(
+        "totalPDFs",
+        arquivosProduto.length + arquivosCaixa.length
+    );
+
+    texto(
+        "totalOrganizadas",
+        notasOrganizadas.filter(x => x.arquivoProduto).length
+    );
+
+    texto(
+        "totalPendencias",
+        pendenciasFaturamento.length +
+        pendenciasDocumentais.length
+    );
+
+    texto(
+        "totalPedidos",
+        relacionamentosOracle.length
+    );
+}
+
+function atualizarBotoes() {
+    const ocupado = consultando || processando;
+
+    const botoes = [
+        "btnConsultarOracle",
+        "btnOrganizar",
+        "btnAtualizarPendencias",
+        "btnConsultarRomaneio",
+        "btnLimparRomaneio",
+        "btnLimpar"
+    ];
+
+    botoes.forEach(id => {
+        if (el(id)) el(id).disabled = ocupado;
+    });
 
-<head>
-    <meta charset="UTF-8">
+    if (el("btnGerarPDF")) {
+        el("btnGerarPDF").disabled =
+            ocupado ||
+            !notasOrganizadas.some(x => x.arquivoProduto);
+    }
 
-    <meta name="viewport"
-          content="width=device-width, initial-scale=1.0">
+    if (el("btnOrganizarRomaneio")) {
+        el("btnOrganizarRomaneio").disabled =
+            ocupado || registrosRomaneio.length === 0;
+    }
+}
 
-    <title>Organizador de Notas Fiscais</title>
 
-    <!-- FAVICON PV INCORPORADO AO HTML -->
-    <link
-        rel="icon"
-        type="image/svg+xml"
-        href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%23103457'/%3E%3Ctext x='32' y='43' font-family='Arial' font-size='29' font-weight='bold' text-anchor='middle' fill='white'%3EPV%3C/text%3E%3C/svg%3E"
-    >
+// ======================================================
+// NORMALIZAR NOTAS
+// ======================================================
 
-    <link rel="stylesheet" href="style.css">
+function normalizarNota(valor) {
+    const valorTexto = String(valor ?? "").trim();
 
-    <script
-        src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"
-        defer>
-    </script>
+    if (!/^\d+$/.test(valorTexto)) return "";
 
-    <script
-        src="https://cdnjs.cloudflare.com/ajax/libs/pdf-lib/1.17.1/pdf-lib.min.js"
-        defer>
-    </script>
+    return valorTexto.replace(/^0+(?=\d)/, "");
+}
 
-    <script src="script.js" defer></script>
-</head>
+function naoFaturada(valor) {
+    return String(valor ?? "")
+        .trim()
+        .toUpperCase() === "NÃO FATURADA";
+}
 
-<body>
 
-    <!-- CABEÇALHO -->
+// ======================================================
+// IDENTIFICAR NUMERO DA NF
+// ======================================================
 
-    <header class="cabecalho">
-        <div class="cabecalho-conteudo">
+function identificarNumero(conteudo, nomeArquivo) {
+    const solumax = nomeArquivo.match(
+        /^998_0*(\d+)_\d+\.pdf$/i
+    );
 
-            <div class="marca-site">
+    if (solumax) {
+        return normalizarNota(solumax[1]);
+    }
 
-                <!-- LOGOTIPO PV NO CABEÇALHO -->
-                <div
-                    class="logo-pv"
-                    role="img"
-                    aria-label="Logotipo PV">
-                    <span>PV</span>
-                </div>
+    const trecho = conteudo
+        .replace(/\s+/g, " ")
+        .match(/CHAVE DE ACESSO([\s\S]{0,150})/i);
 
-                <div>
-                    <h1>Organizador de Notas Fiscais</h1>
+    if (trecho) {
+        let chave = "";
 
-                    <p>
-                        Gerenciamento inteligente de documentos
-                        para impressão
-                    </p>
-                </div>
+        for (const grupo of trecho[1].match(/\d+/g) || []) {
+            chave += grupo;
+            if (chave.length >= 44) break;
+        }
 
-            </div>
+        if (chave.length === 44) {
+            return normalizarNota(chave.substring(25, 34));
+        }
+    }
 
-            <span class="versao">Versão 1.1</span>
+    const alternativo = nomeArquivo.match(
+        /^NF[_\-\s]*(\d{1,9})\.pdf$/i
+    );
 
-        </div>
-    </header>
+    return alternativo
+        ? normalizarNota(alternativo[1])
+        : "";
+}
 
-    <main class="container">
 
-        <!-- INDICADORES -->
+// ======================================================
+// LER PDF
+// ======================================================
 
-        <section class="indicadores">
+async function lerNumeroPDF(arquivo) {
+    const bytes = await arquivo.arrayBuffer();
 
-            <div class="card-indicador">
-                <span>PDFs Importados</span>
-                <strong id="totalPDFs">0</strong>
-            </div>
+    const documento = await pdfjsLib.getDocument({
+        data: new Uint8Array(bytes)
+    }).promise;
 
-            <div class="card-indicador">
-                <span>Notas Organizadas</span>
-                <strong id="totalOrganizadas">0</strong>
-            </div>
+    try {
+        let conteudo = "";
 
-            <div class="card-indicador">
-                <span>Pendências</span>
-                <strong id="totalPendencias">0</strong>
-            </div>
+        const limite = Math.min(documento.numPages, 3);
 
-            <div class="card-indicador">
-                <span>Relacionamentos Oracle</span>
-                <strong id="totalPedidos">0</strong>
-            </div>
+        for (let i = 1; i <= limite; i++) {
+            const pagina = await documento.getPage(i);
+            const textoPagina = await pagina.getTextContent();
 
-        </section>
+            conteudo += " " +
+                textoPagina.items.map(x => x.str).join(" ");
+        }
 
-        <!-- IMPORTAÇÃO DE DOCUMENTOS -->
+        return identificarNumero(conteudo, arquivo.name);
 
-        <section class="painel">
+    } finally {
+        await documento.destroy();
+    }
+}
 
-            <div class="painel-titulo">
-                <h2>Importação de Documentos</h2>
 
-                <p>
-                    Importe os PDFs do Solumax e MasterSaf.
-                    Os relacionamentos serão consultados
-                    diretamente no Oracle SQL.
-                </p>
-            </div>
-
-            <div class="importacao-grid">
-
-                <!-- NF PRODUTO -->
+// ======================================================
+// IMPORTAR PDFS
+// ======================================================
 
-                <div class="importacao-card">
+async function importarArquivos(evento, tipo) {
+    if (processando || consultando) return;
 
-                    <h3>Notas Fiscais do Produto</h3>
+    const selecionados = Array.from(
+        evento.target.files || []
+    );
 
-                    <p>
-                        Importe os PDFs das notas fiscais
-                        disponibilizadas pelo Solumax.
-                    </p>
+    if (!selecionados.length) return;
 
-                    <label
-                        for="inputProduto"
-                        class="botao botao-azul">
-                        Selecionar PDFs
-                    </label>
+    const destino = tipo === "PRODUTO"
+        ? arquivosProduto
+        : arquivosCaixa;
 
-                    <input
-                        type="file"
-                        id="inputProduto"
-                        accept=".pdf,application/pdf"
-                        multiple
-                        hidden
-                    >
+    processando = true;
+    atualizarBotoes();
 
-                    <span
-                        id="statusProduto"
-                        class="status-importacao">
-                        Nenhum arquivo selecionado
-                    </span>
+    let adicionados = 0;
+    let semIdentificacao = 0;
+    let erros = 0;
 
-                </div>
+    try {
+        configurarPDF();
 
-                <!-- NF CAIXA -->
+        for (const arquivo of selecionados) {
+            const existe = destino.some(x =>
+                x.nome === arquivo.name &&
+                x.tamanho === arquivo.size &&
+                x.modificado === arquivo.lastModified
+            );
 
-                <div class="importacao-card">
+            if (existe) continue;
 
-                    <h3>Notas Fiscais da Caixa</h3>
+            atualizarMensagem(
+                "Importando: " + arquivo.name
+            );
 
-                    <p>
-                        Importe os PDFs das notas fiscais
-                        das caixas retornáveis do MasterSaf.
-                    </p>
+            try {
+                const numero = await lerNumeroPDF(arquivo);
 
-                    <label
-                        for="inputCaixa"
-                        class="botao botao-azul">
-                        Selecionar PDFs
-                    </label>
+                destino.push({
+                    arquivo,
+                    nome: arquivo.name,
+                    tamanho: arquivo.size,
+                    modificado: arquivo.lastModified,
+                    numero,
+                    tipo
+                });
 
-                    <input
-                        type="file"
-                        id="inputCaixa"
-                        accept=".pdf,application/pdf"
-                        multiple
-                        hidden
-                    >
+                adicionados++;
 
-                    <span
-                        id="statusCaixa"
-                        class="status-importacao">
-                        Nenhum arquivo selecionado
-                    </span>
+                if (!numero) semIdentificacao++;
 
-                </div>
+            } catch (erro) {
+                console.error(arquivo.name, erro);
+                erros++;
+            }
+        }
 
-                <!-- CONEXÃO ORACLE -->
+        texto(
+            "statusProduto",
+            `${arquivosProduto.length} PDFs importados`
+        );
 
-                <div class="importacao-card">
+        texto(
+            "statusCaixa",
+            `${arquivosCaixa.length} PDFs importados`
+        );
 
-                    <h3>Conexão Oracle SQL</h3>
+        limparResultados();
+        renderizarRomaneio();
 
-                    <p>
-                        Consulte automaticamente os
-                        relacionamentos entre as notas
-                        fiscais dos produtos e das
-                        caixas retornáveis.
-                    </p>
+        atualizarMensagem(
+            `${adicionados} PDFs adicionados. ` +
+            `${semIdentificacao} sem identificação. ` +
+            `${erros} erros.`
+        );
 
-                    <button
-                        type="button"
-                        id="btnConsultarOracle"
-                        class="botao botao-azul">
-                        Consultar Oracle
-                    </button>
+    } catch (erro) {
+        atualizarMensagem(erro.message);
 
-                    <span
-                        id="statusOracle"
-                        class="status-importacao"
-                        role="status"
-                        aria-live="polite">
-                        Aguardando consulta ao banco de dados.
-                    </span>
+    } finally {
+        processando = false;
+        atualizarBotoes();
+        evento.target.value = "";
+    }
+}
 
-                </div>
 
-            </div>
+// ======================================================
+// CONSULTAR ORACLE
+// ======================================================
 
-        </section>
+async function consultarOracle() {
+    if (consultando || processando) return false;
 
-        <!-- ROMANEIOS PLATINUM -->
+    if (!verificarAPI()) return false;
 
-        <section
-            class="painel"
-            id="painelRomaneiosPlatinum">
+    consultando = true;
+    atualizarBotoes();
 
-            <div class="painel-titulo">
+    texto("statusOracle", "Consultando Oracle...");
 
-                <h2>Romaneios Platinum</h2>
+    try {
+        const resposta = await fetch(API_ORACLE, {
+            cache: "no-store"
+        });
 
-                <p>
-                    Romaneios identificados no Oracle
-                    que possuem caixas retornáveis Platinum.
-                </p>
+        if (!resposta.ok) {
+            throw new Error(`HTTP ${resposta.status}`);
+        }
 
-            </div>
+        const resultado = await resposta.json();
 
-            <div class="tabela-container">
+        if (
+            resultado.sucesso !== true ||
+            !Array.isArray(resultado.dados)
+        ) {
+            throw new Error("Resposta Oracle inválida.");
+        }
 
-                <table id="tabelaPlatinum">
+        relacionamentosOracle = resultado.dados.map(x => ({
+            NF_PROD: String(x.NF_PROD ?? "").trim(),
+            NF_CX: String(x.NF_CX ?? "").trim()
+        }));
 
-                    <thead>
-                        <tr>
-                            <th>Romaneio</th>
-                            <th>Quantidade de Notas Fiscais Platinum</th>
-                        </tr>
-                    </thead>
+        limparResultados();
 
-                    <tbody id="corpoPlatinum">
+        texto(
+            "statusOracle",
+            `${relacionamentosOracle.length} relacionamentos encontrados`
+        );
 
-                        <tr>
-                            <td
-                                colspan="2"
-                                class="tabela-vazia">
-                                Carregando romaneios...
-                            </td>
-                        </tr>
+        atualizarMensagem("Consulta Oracle concluída.");
 
-                    </tbody>
+        return true;
 
-                </table>
+    } catch (erro) {
+        console.error(erro);
 
-            </div>
+        texto("statusOracle", "Erro na consulta Oracle.");
+        atualizarMensagem(erro.message);
 
-        </section>
+        return false;
 
-        <!-- ORGANIZAÇÃO POR ROMANEIO -->
+    } finally {
+        consultando = false;
+        atualizarBotoes();
+    }
+}
 
-        <section class="painel" id="painelRomaneio">
 
-            <div class="painel-titulo">
+// ======================================================
+// LOCALIZAR ARQUIVOS
+// ======================================================
 
-                <h2>Organização por Romaneio</h2>
+function localizarArquivos(lista, numero) {
+    const normalizado = normalizarNota(numero);
 
-                <p>
-                    Informe o número do romaneio de expedição
-                    para localizar as notas fiscais correspondentes
-                    e organizar os documentos importados.
-                </p>
+    return normalizado
+        ? lista.filter(x => x.numero === normalizado)
+        : [];
+}
 
-            </div>
 
-            <div class="barra-acoes">
+// ======================================================
+// CONSULTAR ROMANEIO
+// ======================================================
 
-                <div class="campo-romaneio">
+async function consultarRomaneio() {
+    if (consultando || processando) return;
 
-                    <label for="numeroRomaneio">
-                        Número do Romaneio
-                    </label>
+    if (!verificarAPI()) return;
 
-                    <input
-                        type="text"
-                        id="numeroRomaneio"
-                        placeholder="Ex: 2LS201226T"
-                        autocomplete="off"
-                    >
+    const numero = el("numeroRomaneio")?.value.trim();
 
-                </div>
+    if (!numero) {
+        texto("statusRomaneio", "Informe o romaneio.");
+        return;
+    }
 
-                <button
-                    type="button"
-                    id="btnConsultarRomaneio"
-                    class="botao botao-azul">
-                    Consultar Romaneio
-                </button>
+    consultando = true;
 
-                <button
-                    type="button"
-                    id="btnOrganizarRomaneio"
-                    class="botao botao-verde"
-                    disabled>
-                    Organizar PDFs do Romaneio
-                </button>
+    registrosRomaneio = [];
+    romaneioAtual = "";
+    modoRomaneio = false;
 
-                <button
-                    type="button"
-                    id="btnLimparRomaneio"
-                    class="botao botao-cinza">
-                    Limpar Consulta
-                </button>
+    limparResultados();
+    renderizarRomaneio();
+    atualizarBotoes();
 
-            </div>
+    texto("statusRomaneio", "Consultando romaneio...");
 
-            <p
-                id="statusRomaneio"
-                class="status-importacao"
-                role="status"
-                aria-live="polite">
-                Aguardando número do romaneio.
-            </p>
+    try {
+        const resposta = await fetch(
+            API_ROMANEIO +
+            "?romaneio=" +
+            encodeURIComponent(numero),
+            { cache: "no-store" }
+        );
 
-            <!-- INDICADORES DO ROMANEIO -->
+        const resultado = await resposta.json();
 
-            <div class="indicadores">
+        if (
+            !resposta.ok ||
+            resultado.sucesso !== true ||
+            !Array.isArray(resultado.dados)
+        ) {
+            throw new Error(
+                resultado.mensagem || "Erro na consulta."
+            );
+        }
 
-                <div class="card-indicador">
-                    <span>Notas do Romaneio</span>
-                    <strong id="totalNotasRomaneio">0</strong>
-                </div>
+        registrosRomaneio = resultado.dados.map(x => ({
+            NF_PROD: String(x.NF_PROD ?? "").trim(),
+            NF_CAIXA: String(x.NF_CAIXA ?? "").trim(),
+            CAR_MOVE_ID: String(x.CAR_MOVE_ID ?? "").trim()
+        }));
 
-                <div class="card-indicador">
-                    <span>PDFs Localizados</span>
-                    <strong id="totalPDFsRomaneio">0</strong>
-                </div>
+        romaneioAtual = numero;
 
-                <div class="card-indicador">
-                    <span>PDFs Pendentes</span>
-                    <strong id="totalPendentesRomaneio">0</strong>
-                </div>
+        renderizarRomaneio();
 
-            </div>
+        texto(
+            "statusRomaneio",
+            `${registrosRomaneio.length} registros encontrados.`
+        );
 
-            <!-- TABELA DO ROMANEIO -->
+    } catch (erro) {
+        console.error(erro);
+        texto("statusRomaneio", erro.message);
 
-            <div class="tabela-container">
+    } finally {
+        consultando = false;
+        atualizarBotoes();
+    }
+}
 
-                <table id="tabelaRomaneio">
 
-                    <thead>
-                        <tr>
-                            <th>NF Produto</th>
-                            <th>NF Caixa</th>
-                            <th>Romaneio</th>
-                            <th>Status Produto</th>
-                            <th>Status Caixa</th>
-                        </tr>
-                    </thead>
+// ======================================================
+// ANALISAR REGISTRO
+// ======================================================
 
-                    <tbody id="corpoRomaneio">
+function analisarRegistroRomaneio(registro) {
+    const produto = normalizarNota(registro.NF_PROD);
 
-                        <tr>
-                            <td
-                                colspan="5"
-                                class="tabela-vazia">
-                                Nenhum romaneio consultado.
-                            </td>
-                        </tr>
+    const caixaNaoFaturada = naoFaturada(
+        registro.NF_CAIXA
+    );
 
-                    </tbody>
+    const caixa = caixaNaoFaturada
+        ? ""
+        : normalizarNota(registro.NF_CAIXA);
 
-                </table>
+    const pdfsProduto = localizarArquivos(
+        arquivosProduto,
+        produto
+    );
 
-            </div>
+    const pdfsCaixa = localizarArquivos(
+        arquivosCaixa,
+        caixa
+    );
 
-        </section>
+    const statusProduto = !produto
+        ? "NF INVÁLIDA"
+        : pdfsProduto.length === 0
+            ? "PDF NÃO ENCONTRADO"
+            : pdfsProduto.length > 1
+                ? "PDF DUPLICADO"
+                : "LOCALIZADO";
 
-        <!-- ORGANIZAÇÃO DAS NOTAS -->
+    const statusCaixa = caixaNaoFaturada
+        ? "NÃO FATURADA"
+        : !caixa
+            ? "NF INVÁLIDA"
+            : pdfsCaixa.length === 0
+                ? "PDF NÃO ENCONTRADO"
+                : pdfsCaixa.length > 1
+                    ? "PDF DUPLICADO"
+                    : "LOCALIZADO";
 
-        <section class="painel">
+    return {
+        produto,
+        caixa,
+        pdfsProduto,
+        pdfsCaixa,
+        statusProduto,
+        statusCaixa,
+        caixaNaoFaturada
+    };
+}
 
-            <div class="painel-titulo">
 
-                <h2>Organização das Notas Fiscais</h2>
+// ======================================================
+// RENDERIZAR ROMANEIO
+// ======================================================
 
-                <p>
-                    Relacione automaticamente as notas
-                    fiscais do produto e da caixa retornável.
-                </p>
+function renderizarRomaneio() {
+    const corpo = el("corpoRomaneio");
 
-            </div>
+    if (!corpo) return;
 
-            <div class="barra-acoes">
+    corpo.replaceChildren();
 
-                <button
-                    type="button"
-                    id="btnOrganizar"
-                    class="botao botao-verde">
-                    Organizar Notas
-                </button>
+    texto("totalNotasRomaneio", registrosRomaneio.length);
 
-                <button
-                    type="button"
-                    id="btnLimpar"
-                    class="botao botao-cinza">
-                    Limpar Arquivos
-                </button>
+    if (!registrosRomaneio.length) {
+        mensagemTabela(
+            "corpoRomaneio",
+            "Nenhum romaneio consultado.",
+            5
+        );
 
-                <button
-                    type="button"
-                    id="btnGerarPDF"
-                    class="botao botao-azul"
-                    disabled>
-                    Gerar PDF Consolidado
-                </button>
+        texto("totalPDFsRomaneio", 0);
+        texto("totalPendentesRomaneio", 0);
+        return;
+    }
 
-            </div>
+    const localizados = new Set();
+    let pendentes = 0;
 
-            <div class="tabela-container">
+    for (const registro of registrosRomaneio) {
+        const analise = analisarRegistroRomaneio(registro);
 
-                <table id="tabelaNotas">
+        const tr = document.createElement("tr");
 
-                    <thead>
-                        <tr>
-                            <th>NF Produto</th>
-                            <th>NF Caixa</th>
-                            <th>Status</th>
-                        </tr>
-                    </thead>
+        [
+            registro.NF_PROD,
+            registro.NF_CAIXA,
+            registro.CAR_MOVE_ID,
+            analise.statusProduto,
+            analise.statusCaixa
+        ].forEach(valor => criarCelula(tr, valor));
 
-                    <tbody id="corpoTabela">
+        if (analise.statusProduto === "LOCALIZADO") {
+            localizados.add(analise.pdfsProduto[0].arquivo);
+        } else {
+            pendentes++;
+        }
 
-                        <tr>
-                            <td
-                                colspan="3"
-                                class="tabela-vazia">
-                                Nenhuma nota organizada.
-                            </td>
-                        </tr>
+        if (analise.statusCaixa === "LOCALIZADO") {
+            localizados.add(analise.pdfsCaixa[0].arquivo);
+        } else if (!analise.caixaNaoFaturada) {
+            pendentes++;
+        }
 
-                    </tbody>
+        tr.style.backgroundColor =
+            analise.statusProduto === "LOCALIZADO" &&
+            (
+                analise.statusCaixa === "LOCALIZADO" ||
+                analise.caixaNaoFaturada
+            )
+                ? "#eaf8ef"
+                : "#fff8df";
+
+        corpo.appendChild(tr);
+    }
 
-                </table>
+    texto("totalPDFsRomaneio", localizados.size);
+    texto("totalPendentesRomaneio", pendentes);
+}
+
+
+// ======================================================
+// VALIDAR USO DAS CAIXAS
+// ======================================================
+
+function validarUsoCaixas() {
+    const uso = new Map();
 
-            </div>
+    for (const item of notasOrganizadas) {
+        if (!item.arquivoCaixa) continue;
+
+        const caixa = normalizarNota(item.caixa);
+
+        uso.set(caixa, (uso.get(caixa) || 0) + 1);
+    }
+
+    for (const item of notasOrganizadas) {
+        if (!item.arquivoCaixa) continue;
+
+        const caixa = normalizarNota(item.caixa);
+
+        if (uso.get(caixa) > 1) {
+            item.arquivoCaixa = null;
+            item.status = "CAIXA COM VÍNCULO MÚLTIPLO";
+
+            pendenciasDocumentais.push({
+                produto: item.produto,
+                caixa: item.caixa,
+                status: item.status
+            });
+        }
+    }
+}
+
+
+// ======================================================
+// ORGANIZAR RELACIONAMENTOS
+// ======================================================
+
+function montarFila(registros, somenteImportados) {
+    const vinculos = new Map();
+
+    for (const registro of registros) {
+        const produto = normalizarNota(registro.NF_PROD);
+
+        if (!produto) continue;
+
+        if (!vinculos.has(produto)) {
+            vinculos.set(produto, []);
+        }
+
+        vinculos.get(produto).push(
+            registro.NF_CAIXA ?? registro.NF_CX ?? ""
+        );
+    }
+
+    const produtos = somenteImportados
+        ? [...new Set(
+            arquivosProduto
+                .map(x => normalizarNota(x.numero))
+                .filter(Boolean)
+        )]
+        : [...vinculos.keys()];
+
+    for (const produto of produtos) {
+        const pdfsProduto = localizarArquivos(
+            arquivosProduto,
+            produto
+        );
+
+        const caixas = vinculos.get(produto) || [];
+
+        const caixasDistintas = [
+            ...new Set(
+                caixas.map(x =>
+                    naoFaturada(x)
+                        ? "NÃO FATURADA"
+                        : normalizarNota(x)
+                )
+            )
+        ];
+
+        const item = {
+            produto,
+            caixa: caixas[0] || "",
+            arquivoProduto: null,
+            arquivoCaixa: null,
+            status: ""
+        };
+
+        if (pdfsProduto.length !== 1) {
+            item.status = pdfsProduto.length > 1
+                ? "PDF PRODUTO DUPLICADO"
+                : "PDF PRODUTO NÃO ENCONTRADO";
+
+            pendenciasDocumentais.push({
+                produto,
+                caixa: item.caixa,
+                status: item.status
+            });
+
+            notasOrganizadas.push(item);
+            continue;
+        }
+
+        item.arquivoProduto = pdfsProduto[0].arquivo;
+
+        if (caixasDistintas.length === 0) {
+            item.status = "SEM VÍNCULO ORACLE";
+            notasOrganizadas.push(item);
+            continue;
+        }
+
+        if (caixasDistintas.length > 1) {
+            item.status = "VÍNCULO AMBÍGUO";
+
+            pendenciasDocumentais.push({
+                produto,
+                caixa: caixasDistintas.join(", "),
+                status: item.status
+            });
+
+            notasOrganizadas.push(item);
+            continue;
+        }
+
+        if (caixasDistintas[0] === "NÃO FATURADA") {
+            item.caixa = "NÃO FATURADA";
+            item.status = "AGUARDANDO FATURAMENTO";
+
+            pendenciasFaturamento.push({
+                produto,
+                caixa: item.caixa,
+                status: item.status,
+                selecionado: false
+            });
+
+            notasOrganizadas.push(item);
+            continue;
+        }
+
+        const caixa = caixasDistintas[0];
+
+        const pdfsCaixa = localizarArquivos(
+            arquivosCaixa,
+            caixa
+        );
 
-        </section>
+        if (pdfsCaixa.length === 1) {
+            item.arquivoCaixa = pdfsCaixa[0].arquivo;
+            item.status = "PRONTO";
 
-        <!-- PENDÊNCIAS DE FATURAMENTO -->
+        } else {
+            item.status = pdfsCaixa.length > 1
+                ? "PDF CAIXA DUPLICADO"
+                : "CAIXA NÃO ENCONTRADA";
 
-        <section class="painel">
+            pendenciasDocumentais.push({
+                produto,
+                caixa: item.caixa,
+                status: item.status
+            });
+        }
 
-            <div class="painel-titulo">
+        notasOrganizadas.push(item);
+    }
 
-                <h2>Pendências de Faturamento</h2>
+    validarUsoCaixas();
 
-                <p>
-                    Consulte as notas fiscais dos produtos
-                    que ainda não possuem nota fiscal
-                    de caixa retornável faturada.
-                </p>
+    notasOrganizadas.sort((a, b) =>
+        a.produto.localeCompare(
+            b.produto,
+            "pt-BR",
+            { numeric: true }
+        )
+    );
+
+    renderizarNotas();
+    renderizarPendencias();
+    atualizarIndicadores();
+}
+
 
-            </div>
+// ======================================================
+// ORGANIZAR TODAS AS NOTAS
+// ======================================================
 
-            <div class="barra-acoes">
+async function organizarNotas() {
+    if (consultando || processando) return;
 
-                <button
-                    type="button"
-                    id="btnAtualizarPendencias"
-                    class="botao botao-azul">
-                    Atualizar Pendências
-                </button>
+    if (!relacionamentosOracle.length) {
+        const sucesso = await consultarOracle();
+        if (!sucesso) return;
+    }
+
+    processando = true;
+    atualizarBotoes();
+
+    try {
+        limparResultados();
+        modoRomaneio = false;
+
+        const registros = relacionamentosOracle.map(x => ({
+            NF_PROD: x.NF_PROD,
+            NF_CAIXA: x.NF_CX
+        }));
+
+        montarFila(registros, true);
+
+        atualizarMensagem(
+            `${notasOrganizadas.length} notas organizadas.`
+        );
+
+    } catch (erro) {
+        console.error(erro);
+        atualizarMensagem(erro.message);
+
+    } finally {
+        processando = false;
+        atualizarBotoes();
+    }
+}
+
+
+// ======================================================
+// ORGANIZAR POR ROMANEIO
+// ======================================================
+
+async function organizarRomaneio() {
+    if (consultando || processando) return;
+
+    if (!registrosRomaneio.length) {
+        alert("Consulte um romaneio primeiro.");
+        return;
+    }
+
+    processando = true;
+    atualizarBotoes();
+
+    let gerar = false;
+
+    try {
+        limparResultados();
+
+        modoRomaneio = true;
+
+        montarFila(registrosRomaneio, false);
+
+        gerar = notasOrganizadas.some(
+            x => x.arquivoProduto
+        );
+
+        atualizarMensagem(
+            `Romaneio ${romaneioAtual} organizado.`
+        );
+
+    } catch (erro) {
+        console.error(erro);
+        atualizarMensagem(erro.message);
+
+    } finally {
+        processando = false;
+        atualizarBotoes();
+    }
+
+    if (gerar) {
+        const sucesso = await gerarPDFConsolidado();
+
+        texto(
+            "statusRomaneio",
+            sucesso
+                ? "PDF do romaneio gerado."
+                : "Falha ao gerar PDF."
+        );
+    }
+}
+
+
+// ======================================================
+// RENDERIZAR NOTAS
+// ======================================================
+
+function renderizarNotas() {
+    const corpo = el("corpoTabela");
+    if (!corpo) return;
+
+    corpo.replaceChildren();
+
+    if (!notasOrganizadas.length) {
+        mensagemTabela(
+            "corpoTabela",
+            "Nenhuma nota organizada.",
+            3
+        );
+        return;
+    }
+
+    for (const item of notasOrganizadas) {
+        const tr = document.createElement("tr");
+
+        [
+            item.produto,
+            item.caixa,
+            item.status
+        ].forEach(x => criarCelula(tr, x));
+
+        tr.style.backgroundColor =
+            item.status === "PRONTO"
+                ? "#eaf8ef"
+                : /DUPLICADO|AMBÍGUO|MÚLTIPLO/.test(item.status)
+                    ? "#fff0ed"
+                    : "#fff8df";
+
+        corpo.appendChild(tr);
+    }
+}
+
+
+// ======================================================
+// PENDENCIAS
+// ======================================================
+
+function renderizarPendencias() {
+    const corpo = el("corpoPendencias");
+    if (!corpo) return;
+
+    corpo.replaceChildren();
+
+    if (!pendenciasFaturamento.length) {
+        mensagemTabela(
+            "corpoPendencias",
+            "Nenhuma pendência identificada.",
+            4
+        );
+        return;
+    }
+
+    for (const item of pendenciasFaturamento) {
+        const tr = document.createElement("tr");
+
+        const td = document.createElement("td");
+        const checkbox = document.createElement("input");
+
+        checkbox.type = "checkbox";
+        checkbox.checked = item.selecionado;
+
+        checkbox.addEventListener("change", () => {
+            item.selecionado = checkbox.checked;
+        });
+
+        td.appendChild(checkbox);
+        tr.appendChild(td);
+
+        [
+            item.produto,
+            item.caixa,
+            item.status
+        ].forEach(x => criarCelula(tr, x));
+
+        corpo.appendChild(tr);
+    }
+}
+
+function selecionarTodas() {
+    const selecionar = pendenciasFaturamento.some(
+        x => !x.selecionado
+    );
+
+    pendenciasFaturamento.forEach(x => {
+        x.selecionado = selecionar;
+    });
+
+    renderizarPendencias();
+}
+
+function exportarPendencias() {
+    const selecionadas = pendenciasFaturamento.filter(
+        x => x.selecionado
+    );
+
+    if (!selecionadas.length) {
+        alert("Selecione as pendências.");
+        return;
+    }
+
+    const linhas = [
+        ["NF_PRODUTO", "NF_CAIXA", "STATUS"],
+        ...selecionadas.map(x => [
+            x.produto,
+            x.caixa,
+            x.status
+        ])
+    ];
+
+    const csv = linhas
+        .map(linha =>
+            linha.map(valor =>
+                '"' + String(valor).replace(/"/g, '""') + '"'
+            ).join(";")
+        )
+        .join("\r\n");
+
+    const blob = new Blob(
+        ["\uFEFF" + csv],
+        { type: "text/csv;charset=utf-8" }
+    );
+
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+
+    link.href = url;
+    link.download = "Pendencias_Faturamento.csv";
+
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+function prepararEmail() {
+    const selecionadas = pendenciasFaturamento.filter(
+        x => x.selecionado
+    );
+
+    if (!selecionadas.length) {
+        alert("Selecione as notas.");
+        return;
+    }
+
+    const assunto =
+        "Pendências de Faturamento - Caixas Retornáveis";
+
+    const lista = selecionadas
+        .map(x => "NF Produto: " + x.produto)
+        .join("\n");
+
+    const corpo =
+        "Bom dia, pessoal!\n\n" +
+        "Segue relação de notas aguardando faturamento:\n\n" +
+        lista +
+        "\n\nSolicitamos verificar o faturamento.\n\nObrigado!";
+
+    const url =
+        "mailto:?subject=" +
+        encodeURIComponent(assunto) +
+        "&body=" +
+        encodeURIComponent(corpo);
+
+    if (url.length > 1800) {
+        atualizarMensagem(
+            "Exporte o CSV e anexe ao e-mail."
+        );
+        return;
+    }
+
+    window.location.href = url;
+}
+
+
+// ======================================================
+// GERAR PDF CONSOLIDADO
+// ======================================================
+
+async function gerarPDFConsolidado() {
+    if (processando || consultando) return false;
+
+    const documentos = notasOrganizadas.filter(
+        x => x.arquivoProduto
+    );
+
+    if (!documentos.length) {
+        alert("Nenhum PDF disponível.");
+        return false;
+    }
+
+    processando = true;
+    atualizarBotoes();
+
+    try {
+        configurarPDF();
+
+        const final = await PDFLib.PDFDocument.create();
+
+        let quantidade = 0;
+
+        for (const item of documentos) {
+            const arquivos = [item.arquivoProduto];
+
+            if (item.arquivoCaixa) {
+                arquivos.push(item.arquivoCaixa);
+            }
+
+            for (const arquivo of arquivos) {
+                const bytes = await arquivo.arrayBuffer();
+
+                const origem =
+                    await PDFLib.PDFDocument.load(bytes);
+
+                const paginas = await final.copyPages(
+                    origem,
+                    origem.getPageIndices()
+                );
 
-                <button
-                    type="button"
-                    id="btnSelecionarTodas"
-                    class="botao botao-cinza">
-                    Selecionar Todas
-                </button>
+                paginas.forEach(p => final.addPage(p));
+
+                quantidade++;
+            }
+        }
+
+        const bytes = await final.save();
 
-                <button
-                    type="button"
-                    id="btnExportarPendencias"
-                    class="botao botao-verde">
-                    Exportar Pendências
-                </button>
+        const blob = new Blob(
+            [bytes],
+            { type: "application/pdf" }
+        );
 
-                <button
-                    type="button"
-                    id="btnEmailFaturamento"
-                    class="botao botao-azul">
-                    Preparar E-mail
-                </button>
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement("a");
 
-            </div>
+        link.href = url;
 
-            <div class="tabela-container">
+        link.download = modoRomaneio && romaneioAtual
+            ? "Romaneio_" +
+                romaneioAtual.replace(/[^a-zA-Z0-9_-]/g, "_") +
+                ".pdf"
+            : "Notas_Organizadas.pdf";
 
-                <table id="tabelaPendencias">
+        document.body.appendChild(link);
+        link.click();
+        link.remove();
 
-                    <thead>
-                        <tr>
-                            <th>Selecionar</th>
-                            <th>NF Produto</th>
-                            <th>NF Caixa</th>
-                            <th>Status</th>
-                        </tr>
-                    </thead>
+        setTimeout(() => URL.revokeObjectURL(url), 60000);
+
+        atualizarMensagem(
+            `${quantidade} documentos incluídos no PDF.`
+        );
+
+        return true;
+
+    } catch (erro) {
+        console.error(erro);
+        atualizarMensagem(erro.message);
+        return false;
+
+    } finally {
+        processando = false;
+        atualizarBotoes();
+    }
+}
 
-                    <tbody id="corpoPendencias">
 
-                        <tr>
-                            <td
-                                colspan="4"
-                                class="tabela-vazia">
-                                Nenhuma pendência identificada.
-                            </td>
-                        </tr>
-
-                    </tbody>
-
-                </table>
-
-            </div>
-
-        </section>
-
-        <!-- STATUS DO PROCESSAMENTO -->
-
-        <section class="painel painel-status">
-
-            <h2>Status do Processamento</h2>
-
-            <p
-                id="mensagemStatus"
-                role="status"
-                aria-live="polite">
-                Aguardando importação dos documentos.
-            </p>
-
-        </section>
-
-    </main>
-
-    <!-- RODAPÉ -->
-
-    <footer class="rodape">
-
-        <p>
-            Organizador de Notas Fiscais |
-            Controle de Impressão
-        </p>
-
-    </footer>
-
-</body>
-</html>
+// ======================================================
+// LIMPAR RESULTADOS
+// ======================================================
+
+function limparResultados() {
+    notasOrganizadas = [];
+    pendenciasFaturamento = [];
+    pendenciasDocumentais = [];
+
+    renderizarNotas();
+    renderizarPendencias();
+    atualizarIndicadores();
+    atualizarBotoes();
+}
+
+function limparRomaneio() {
+    if (consultando || processando) return;
+
+    registrosRomaneio = [];
+    romaneioAtual = "";
+    modoRomaneio = false;
+
+    if (el("numeroRomaneio")) {
+        el("numeroRomaneio").value = "";
+    }
+
+    texto(
+        "statusRomaneio",
+        "Aguardando número do romaneio."
+    );
+
+    limparResultados();
+    renderizarRomaneio();
+}
+
+function limparTudo() {
+    if (consultando || processando) return;
+
+    arquivosProduto.length = 0;
+    arquivosCaixa.length = 0;
+
+    relacionamentosOracle = [];
+    registrosRomaneio = [];
+
+    romaneioAtual = "";
+    modoRomaneio = false;
+
+    if (el("inputProduto")) el("inputProduto").value = "";
+    if (el("inputCaixa")) el("inputCaixa").value = "";
+    if (el("numeroRomaneio")) el("numeroRomaneio").value = "";
+
+    texto("statusProduto", "Nenhum arquivo selecionado");
+    texto("statusCaixa", "Nenhum arquivo selecionado");
+    texto("statusOracle", "Aguardando consulta.");
+    texto("statusRomaneio", "Aguardando romaneio.");
+
+    limparResultados();
+    renderizarRomaneio();
+
+    atualizarMensagem("Arquivos removidos.");
+}
+
+
+// ======================================================
+// ROMANEIOS PLATINUM
+// ======================================================
+
+function renderizarRomaneiosPlatinum() {
+    const corpo = el("corpoPlatinum");
+    if (!corpo) return;
+
+    corpo.replaceChildren();
+
+    if (!romaneiosPlatinum.length) {
+        mensagemTabela(
+            "corpoPlatinum",
+            "Nenhum romaneio Platinum encontrado.",
+            2
+        );
+        return;
+    }
+
+    const ordenados = [...romaneiosPlatinum].sort(
+        (a, b) =>
+            String(a.CAR_MOVE_ID).localeCompare(
+                String(b.CAR_MOVE_ID),
+                "pt-BR",
+                { numeric: true }
+            )
+    );
+
+    for (const item of ordenados) {
+        const tr = document.createElement("tr");
+
+        criarCelula(tr, item.CAR_MOVE_ID);
+
+        const quantidade = Number(item.QTD_NF);
+
+        criarCelula(
+            tr,
+            Number.isFinite(quantidade)
+                ? quantidade.toLocaleString("pt-BR")
+                : "Não informado"
+        );
+
+        corpo.appendChild(tr);
+    }
+}
+
+async function carregarRomaneiosPlatinum() {
+    if (carregandoPlatinum || !el("corpoPlatinum")) {
+        return;
+    }
+
+    if (!verificarAPI()) {
+        mensagemTabela(
+            "corpoPlatinum",
+            "Consulta Platinum indisponível: backend não configurado.",
+            2
+        );
+        return;
+    }
+
+    carregandoPlatinum = true;
+
+    if (!romaneiosPlatinum.length) {
+        mensagemTabela(
+            "corpoPlatinum",
+            "Consultando romaneios Platinum...",
+            2
+        );
+    }
+
+    const controlador = new AbortController();
+
+    const limite = setTimeout(
+        () => controlador.abort(),
+        30000
+    );
+
+    try {
+        const resposta = await fetch(API_PLATINUM, {
+            cache: "no-store",
+            signal: controlador.signal
+        });
+
+        if (!resposta.ok) {
+            throw new Error(
+                `HTTP ${resposta.status}`
+            );
+        }
+
+        const resultado = await resposta.json();
+
+        if (
+            resultado.sucesso !== true ||
+            !Array.isArray(resultado.dados)
+        ) {
+            throw new Error("Resposta Platinum inválida.");
+        }
+
+        romaneiosPlatinum = resultado.dados.map(x => ({
+            CAR_MOVE_ID: String(x.CAR_MOVE_ID ?? "").trim(),
+            QTD_NF: x.QTD_NF
+        }));
+
+        renderizarRomaneiosPlatinum();
+
+        console.log(
+            "Romaneios Platinum:",
+            romaneiosPlatinum.length
+        );
+
+    } catch (erro) {
+        console.error(erro);
+
+        if (!romaneiosPlatinum.length) {
+            mensagemTabela(
+                "corpoPlatinum",
+                "Erro ao consultar romaneios.",
+                2
+            );
+        }
+
+    } finally {
+        clearTimeout(limite);
+        carregandoPlatinum = false;
+    }
+}
+
+
+// ======================================================
+// REGISTRAR TODOS OS EVENTOS
+// ======================================================
+
+function registrarEventos() {
+    evento(
+        "inputProduto",
+        "change",
+        e => importarArquivos(e, "PRODUTO")
+    );
+
+    evento(
+        "inputCaixa",
+        "change",
+        e => importarArquivos(e, "CAIXA")
+    );
+
+    evento("btnConsultarOracle", "click", consultarOracle);
+    evento("btnOrganizar", "click", organizarNotas);
+    evento("btnLimpar", "click", limparTudo);
+    evento("btnGerarPDF", "click", gerarPDFConsolidado);
+
+    evento(
+        "btnAtualizarPendencias",
+        "click",
+        async () => {
+            const sucesso = await consultarOracle();
+            if (sucesso) await organizarNotas();
+        }
+    );
+
+    evento("btnSelecionarTodas", "click", selecionarTodas);
+
+    evento(
+        "btnExportarPendencias",
+        "click",
+        exportarPendencias
+    );
+
+    evento(
+        "btnEmailFaturamento",
+        "click",
+        prepararEmail
+    );
+
+    evento(
+        "btnConsultarRomaneio",
+        "click",
+        consultarRomaneio
+    );
+
+    evento(
+        "btnOrganizarRomaneio",
+        "click",
+        organizarRomaneio
+    );
+
+    evento(
+        "btnLimparRomaneio",
+        "click",
+        limparRomaneio
+    );
+
+    evento("numeroRomaneio", "keydown", e => {
+        if (e.key === "Enter") consultarRomaneio();
+    });
+}
+
+
+// ======================================================
+// INICIALIZACAO
+// ======================================================
+
+function inicializar() {
+    if (inicializado) return;
+    inicializado = true;
+
+    registrarEventos();
+
+    atualizarIndicadores();
+    atualizarBotoes();
+    renderizarRomaneio();
+
+    if (API_DISPONIVEL) {
+        atualizarMensagem(
+            "Sistema pronto. Importe os PDFs e consulte o Oracle."
+        );
+
+        carregarRomaneiosPlatinum();
+
+        if (atualizacaoPlatinum !== null) {
+            clearInterval(atualizacaoPlatinum);
+        }
+
+        atualizacaoPlatinum = setInterval(
+            carregarRomaneiosPlatinum,
+            INTERVALO_PLATINUM
+        );
+
+    } else {
+        atualizarMensagem(
+            "Interface carregada. Backend Oracle ainda não configurado."
+        );
+
+        texto(
+            "statusOracle",
+            "Aguardando configuração da conexão segura."
+        );
+
+        mensagemTabela(
+            "corpoPlatinum",
+            "Aguardando conexão com o Oracle.",
+            2
+        );
+    }
+
+    console.log("OrganizadorNF iniciado com sucesso.");
+}
+
+if (document.readyState === "loading") {
+    document.addEventListener(
+        "DOMContentLoaded",
+        inicializar,
+        { once: true }
+    );
+} else {
+    inicializar();
+}
